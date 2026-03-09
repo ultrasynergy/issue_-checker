@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Issue Checker</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <main class="page">
+    <section class="card">
+      <h1>Issue Duplicate/Validity Checker</h1>
+      <p class="muted">Input full issue details and get combined prediction from deep learning, TF-IDF, and PostgreSQL similarity.</p>
+
+      <form method="post" action="/analyze">
+        <label for="title">Title</label>
+        <textarea id="title" name="title" rows="2" required>{{ form_data.title or '' }}</textarea>
+
+        <label for="description">Description</label>
+        <textarea id="description" name="description" rows="8" required>{{ form_data.description or '' }}</textarea>
+
+        <label for="system_information">System Information</label>
+        <textarea id="system_information" name="system_information" rows="4">{{ form_data.system_information or '' }}</textarea>
+
+        <label for="steps_to_reproduce">Steps to Reproduce</label>
+        <textarea id="steps_to_reproduce" name="steps_to_reproduce" rows="6">{{ form_data.steps_to_reproduce or '' }}</textarea>
+
+        <label for="expected_behavior">Expected Behavior</label>
+        <textarea id="expected_behavior" name="expected_behavior" rows="5">{{ form_data.expected_behavior or '' }}</textarea>
+
+        <label for="actual_behavior">Actual Behavior</label>
+        <textarea id="actual_behavior" name="actual_behavior" rows="5">{{ form_data.actual_behavior or '' }}</textarea>
+
+        <div class="actions">
+          <button type="submit">Analyze</button>
+        </div>
+      </form>
+
+      {% if result %}
+      <section class="result">
+        <h2>Analysis Results</h2>
+        <div class="result-grid">
+          <article class="result-card result-final">
+            <h3>Final</h3>
+            <p><strong>Verdict:</strong> <span class="verdict-badge verdict-{{ result.combined.verdict|lower }}">{{ result.combined.verdict|upper }}</span></p>
+            <p><strong>Confidence:</strong> {{ result.combined.confidence }}</p>
+            {% if result.combined.duplicate_of_issue_number %}
+              <p><strong>Duplicate Of:</strong> #{{ result.combined.duplicate_of_issue_number }}</p>
+            {% endif %}
+            <p><strong>Explanation:</strong> {{ result.combined.explanation }}</p>
+            <p><strong>Model:</strong> {{ result.combined.model_version }}</p>
+            <h4>Suggestions</h4>
+            <ul>
+              {% for item in result.combined.suggestions %}
+                <li>{{ item }}</li>
+              {% endfor %}
+            </ul>
+          </article>
+
+          <article class="result-card result-deep">
+            <h3>Deep Learning</h3>
+            <p><strong>Verdict:</strong> <span class="verdict-badge verdict-{{ result.deep_learning.verdict|lower }}">{{ result.deep_learning.verdict|upper }}</span></p>
+            <p><strong>Confidence:</strong> {{ result.deep_learning.confidence }}</p>
+            <p><strong>Explanation:</strong> {{ result.deep_learning.explanation }}</p>
+            <p><strong>Model:</strong> {{ result.deep_learning.model_version }}</p>
+          </article>
+
+          <article class="result-card result-tfidf">
+            <h3>TF-IDF</h3>
+            <p><strong>Verdict:</strong> <span class="verdict-badge verdict-{{ result.tfidf.verdict|lower }}">{{ result.tfidf.verdict|upper }}</span></p>
+            <p><strong>Confidence:</strong> {{ result.tfidf.confidence }}</p>
+            <p><strong>Explanation:</strong> {{ result.tfidf.explanation }}</p>
+            <p><strong>Model:</strong> {{ result.tfidf.model_version }}</p>
+          </article>
+
+          <article class="result-card result-pg">
+            <h3>PostgreSQL Similarity</h3>
+            <p><strong>Verdict:</strong> <span class="verdict-badge verdict-{{ result.postgresql_similarity.verdict|lower }}">{{ result.postgresql_similarity.verdict|upper }}</span></p>
+            <p><strong>Confidence:</strong> {{ result.postgresql_similarity.confidence }}</p>
+            <p><strong>Explanation:</strong> {{ result.postgresql_similarity.explanation }}</p>
+            <p><strong>Model:</strong> {{ result.postgresql_similarity.model_version }}</p>
+          </article>
+        </div>
+
+        <h3>Top Similar Historical Issues (Combined)</h3>
+        <table>
+          <thead>
+            <tr><th>#</th><th>Title</th><th>Verdict</th><th>Similarity</th></tr>
+          </thead>
+          <tbody>
+            {% for m in result.combined.top_matches %}
+              <tr>
+                <td>{{ m.issue_number }}</td>
+                <td>{{ m.title }}</td>
+                <td>{{ m.verdict }}</td>
+                <td>{{ m.similarity }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </section>
+      {% endif %}
+    </section>
+  </main>
+</body>
+</html>
