@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Evaluation – Issue Duplicate Checker</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <main class="page">
+    <nav class="app-nav">
+      <a href="/">Check issue</a>
+      <a href="/admin">Admin</a>
+      <a href="/evaluation" class="active">Evaluation</a>
+    </nav>
+    <section class="card">
+      <h1>Evaluation dashboard</h1>
+      <p class="muted">TF-IDF vs PostgreSQL similarity on historical labeled issues. Pseudo-ground-truth from maintainer decisions.</p>
+
+      {% if report.status == "error" %}
+      <div class="analysis-error">
+        <p><strong>Error:</strong> {{ report.error }}</p>
+      </div>
+      {% else %}
+      <h2>Summary</h2>
+      <table class="admin-table">
+        <tr><th>Evaluated issues</th><td>{{ report.evaluated_issues }}</td></tr>
+        <tr><th>Dataset size</th><td>{{ report.dataset_size }}</td></tr>
+        <tr><th>Duplicate cases with reference</th><td>{{ report.duplicate_cases_with_reference }}</td></tr>
+      </table>
+
+      <h2>TF-IDF</h2>
+      <table class="admin-table">
+        <tr><th>Accuracy</th><td>{{ "%.2f"|format(report.tfidf.accuracy * 100) }}%</td></tr>
+        <tr><th>Correct</th><td>{{ report.tfidf.correct }} / {{ report.evaluated_issues }}</td></tr>
+        <tr><th>Duplicate reference hit</th><td>{{ report.tfidf.duplicate_reference_hit }}{% if report.duplicate_cases_with_reference %} ({{ "%.2f"|format(report.tfidf.duplicate_reference_hit_rate * 100) }}%){% endif %}</td></tr>
+      </table>
+
+      <h2>PostgreSQL similarity (pg_trgm)</h2>
+      <table class="admin-table">
+        <tr><th>Accuracy</th><td>{{ "%.2f"|format(report.postgresql_similarity.accuracy * 100) }}%</td></tr>
+        <tr><th>Correct</th><td>{{ report.postgresql_similarity.correct }} / {{ report.evaluated_issues }}</td></tr>
+        <tr><th>Duplicate reference hit</th><td>{{ report.postgresql_similarity.duplicate_reference_hit }}{% if report.duplicate_cases_with_reference %} ({{ "%.2f"|format(report.postgresql_similarity.duplicate_reference_hit_rate * 100) }}%){% endif %}</td></tr>
+      </table>
+
+      <div class="chart-container" style="max-width: 400px;">
+        <canvas id="chart-accuracy" height="200"></canvas>
+      </div>
+      {% endif %}
+      <p class="muted" style="margin-top: 1rem;"><a href="/">← Back to Check issue</a></p>
+    </section>
+  </main>
+  {% if report.status == "ok" %}
+  <script>
+    (function() {
+      var ctx = document.getElementById('chart-accuracy');
+      if (ctx) {
+        new Chart(ctx, {
+          type: 'bar',
+          data: {
+            labels: ['TF-IDF accuracy', 'PostgreSQL accuracy', 'TF-IDF dup ref hit', 'PG dup ref hit'],
+            datasets: [{
+              label: 'Rate',
+              data: [
+                {{ report.tfidf.accuracy }},
+                {{ report.postgresql_similarity.accuracy }},
+                {{ report.tfidf.duplicate_reference_hit_rate }},
+                {{ report.postgresql_similarity.duplicate_reference_hit_rate }}
+              ],
+              backgroundColor: ['rgba(59, 130, 246, 0.7)', 'rgba(34, 197, 94, 0.7)', 'rgba(59, 130, 246, 0.5)', 'rgba(34, 197, 94, 0.5)']
+            }]
+          },
+          options: {
+            responsive: true,
+            scales: { y: { beginAtZero: true, max: 1 } }
+          }
+        });
+      }
+    })();
+  </script>
+  {% endif %}
+</body>
+</html>

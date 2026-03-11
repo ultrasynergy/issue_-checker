@@ -12,7 +12,8 @@ from .config import settings
 from .database import SessionLocal, engine as db_engine
 from .github_client import GitHubClient, normalize_assignees, normalize_labels, parse_dt
 from .labeling import derive_verdict_from_comments_and_events
-from .models import GitHubToken, Issue, IssueComment, IssueEvent, SyncState
+from .models import GitHubToken, Issue, IssueComment, IssueEvent, IssueStatusSignal, SyncState
+from .retrieval import update_fts_doc_for_issue
 
 _FETCH_POOL = ThreadPoolExecutor(max_workers=4)
 
@@ -150,7 +151,91 @@ def process_issue_payload(db: Session, client: GitHubClient, issue_json: dict, l
     issue.verdict_source = verdict.source
     issue.duplicate_of_issue_number = verdict.duplicate_of_issue_number
 
+    db.query(IssueStatusSignal).filter(IssueStatusSignal.issue_id == issue.id).delete()
+    if verdict.verdict != "unknown":
+        db.add(
+            IssueStatusSignal(
+                issue_id=issue.id,
+                source=verdict.source,
+                signal_type=verdict.verdict,
+                canonical_issue_number=verdict.duplicate_of_issue_number,
+                evidence_snippet=verdict.evidence_snippet or verdict.reason,
+                confidence=verdict.confidence,
+            )
+        )
+
+    issue.embedding = None
+    issue.embedding_model = None
+    try:
+        update_fts_doc_for_issue(db, issue.id)
+    except Exception:
+        pass
+
     return latest_updated_at
+
+
+def _comments_events_from_db(issue: Issue, db: Session) -> tuple[list[dict], list[dict]]:
+    """Convert stored IssueComment and IssueEvent rows to the dict shape expected by derive_verdict."""
+    comments = [
+        {
+            "id": c.github_comment_id,
+            "user": {"login": c.author_login},
+            "body": c.body,
+            "created_at": c.created_at.isoformat() if c.created_at else None,
+        }
+        for c in db.query(IssueComment).filter(IssueComment.issue_id == issue.id).order_by(IssueComment.created_at).all()
+    ]
+    events = [
+        {
+            "id": e.github_event_id,
+            "event": e.event_type,
+            "actor": {"login": e.actor_login},
+            "label": e.label,
+            "created_at": e.created_at.isoformat() if e.created_at else None,
+        }
+        for e in db.query(IssueEvent).filter(IssueEvent.issue_id == issue.id).order_by(IssueEvent.created_at).all()
+    ]
+    return comments, events
+
+
+def backfill_verdicts_from_stored_comments(db: Session, engine: IssueClassifierEngine | None = None) -> dict:
+    """Re-derive verdict and status signals from existing issue_comments and issue_events. No GitHub fetch."""
+    Issue.metadata.create_all(bind=db_engine)
+    issues = db.query(Issue).all()
+    updated = 0
+    signals_created = 0
+    for issue in issues:
+        comments, events = _comments_events_from_db(issue, db)
+        verdict = derive_verdict_from_comments_and_events(
+            issue.number,
+            comments,
+            events,
+            issue_labels=issue.labels or [],
+        )
+        issue.verdict = verdict.verdict
+        issue.verdict_confidence = verdict.confidence
+        issue.verdict_reason = verdict.reason
+        issue.verdict_source = verdict.source
+        issue.duplicate_of_issue_number = verdict.duplicate_of_issue_number
+        updated += 1
+
+        db.query(IssueStatusSignal).filter(IssueStatusSignal.issue_id == issue.id).delete()
+        if verdict.verdict != "unknown":
+            db.add(
+                IssueStatusSignal(
+                    issue_id=issue.id,
+                    source=verdict.source,
+                    signal_type=verdict.verdict,
+                    canonical_issue_number=verdict.duplicate_of_issue_number,
+                    evidence_snippet=verdict.evidence_snippet or verdict.reason,
+                    confidence=verdict.confidence,
+                )
+            )
+            signals_created += 1
+    db.commit()
+    if engine:
+        rebuild_engine_index(db, engine)
+    return {"status": "ok", "issues_processed": len(issues), "signals_created": signals_created}
 
 
 def run_sync_once(engine: IssueClassifierEngine) -> dict:

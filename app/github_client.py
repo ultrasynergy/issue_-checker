@@ -333,10 +333,22 @@ def normalize_assignees(issue_json: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+# Patterns for extracting canonical duplicate issue number from comment/body text
+_DUP_PATTERNS = [
+    r"(?:duplicate\s+of|dup(?:licate)?\s+of|closed\s+as\s+duplicate\s+of)\s*#?(\d{1,9})",
+    r"(?:already\s+reported\s+in|same\s+as|see|cf\.?)\s*#?(\d{1,9})",
+    r"#(\d{1,9})\s*(?:is\s+the\s+)?(?:original|duplicate|same)",
+    r"(?:duplicate|dup)\s*[:\s]#?(\d{1,9})",
+    r"#(\d{1,9})",
+]
+
+
 def extract_duplicate_reference(text: str) -> int | None:
+    """Extract canonical duplicate issue number from text (first strong match)."""
     if not text:
         return None
-    match = re.search(r"(?:duplicate\s+of\s+|#)(\d{1,9})", text, flags=re.IGNORECASE)
-    if match:
-        return int(match.group(1))
+    for pattern in _DUP_PATTERNS:
+        match = re.search(pattern, text, flags=re.IGNORECASE)
+        if match:
+            return int(match.group(1))
     return None

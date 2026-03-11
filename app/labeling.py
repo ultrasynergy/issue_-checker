@@ -14,6 +14,7 @@ class VerdictResult:
     reason: str
     duplicate_of_issue_number: int | None = None
     source: str = "unknown"
+    evidence_snippet: str | None = None
 
 
 def _contains_any(text: str, patterns: list[str]) -> bool:
@@ -34,7 +35,17 @@ def derive_verdict_from_comments_and_events(
         if author not in maintainer_set:
             continue
 
-        if _contains_any(body, [r"\bduplicate\b", r"duplicate of #?\d+"]):
+        if _contains_any(
+            body,
+            [
+                r"\bduplicate\b",
+                r"duplicate\s+of\s*#?\d+",
+                r"dup\s+of\s*#?\d+",
+                r"closed\s+as\s+duplicate",
+                r"already\s+reported\s+in\s*#?\d+",
+                r"same\s+issue\s+as\s*#?\d+",
+            ],
+        ):
             dup_ref = extract_duplicate_reference(body)
             return VerdictResult(
                 verdict="duplicate",
@@ -42,6 +53,7 @@ def derive_verdict_from_comments_and_events(
                 reason="Maintainer comment marked this issue as duplicate.",
                 duplicate_of_issue_number=dup_ref,
                 source="maintainer_comment",
+                evidence_snippet=(body or "")[:500].strip() or None,
             )
 
         if _contains_any(body, [r"\binvalid\b", r"not\s+reproducible", r"won['’]?t\s*fix", r"cannot\s+reproduce"]):
@@ -50,14 +62,26 @@ def derive_verdict_from_comments_and_events(
                 confidence=0.9,
                 reason="Maintainer comment marked this issue as invalid/not reproducible.",
                 source="maintainer_comment",
+                evidence_snippet=(body or "")[:500].strip() or None,
             )
 
-        if _contains_any(body, [r"\bvalidated\b", r"confirmed\s+as\s+a\s+real\s+bug", r"not\s+duplicate"]):
+        if _contains_any(
+            body,
+            [
+                r"\bvalidated\b",
+                r"confirmed\s+as\s+a\s+real\s+bug",
+                r"not\s+duplicate",
+                r"bounty\s+valid",
+                r"accepted",
+                r"valid\s+issue",
+            ],
+        ):
             return VerdictResult(
                 verdict="valid",
                 confidence=0.88,
                 reason="Maintainer comment validated this issue as real.",
                 source="maintainer_comment",
+                evidence_snippet=(body or "")[:500].strip() or None,
             )
 
     for e in events:
@@ -71,6 +95,7 @@ def derive_verdict_from_comments_and_events(
                     confidence=0.87,
                     reason="Issue received a duplicate label event.",
                     source="label_event",
+                    evidence_snippet=f"Label: {label_name}",
                 )
             if "invalid" in label_name:
                 return VerdictResult(
@@ -78,6 +103,7 @@ def derive_verdict_from_comments_and_events(
                     confidence=0.87,
                     reason="Issue received an invalid label event.",
                     source="label_event",
+                    evidence_snippet=f"Label: {label_name}",
                 )
             if label_name in {"valid", "confirmed", "bug"}:
                 return VerdictResult(
@@ -85,6 +111,7 @@ def derive_verdict_from_comments_and_events(
                     confidence=0.82,
                     reason="Issue received a validation-related label event.",
                     source="label_event",
+                    evidence_snippet=f"Label: {label_name}",
                 )
 
     # Score-based fallback from issue labels + label events.
@@ -122,6 +149,7 @@ def derive_verdict_from_comments_and_events(
             confidence=round(float(confidence), 4),
             reason="Verdict derived from issue labels and label-event score.",
             source="labels_score",
+            evidence_snippet="labels_score",
         )
 
     return VerdictResult(verdict="unknown", confidence=0.2, reason=f"No explicit maintainer verdict found for issue #{issue_number}.")

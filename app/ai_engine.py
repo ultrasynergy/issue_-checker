@@ -47,18 +47,27 @@ class IssueClassifierEngine:
                 self._deep_error = f"OpenAI deep model unavailable ({exc})."
 
         if self._openai_client is None:
-            try:
-                from sentence_transformers import SentenceTransformer
+            # Defer SentenceTransformer load so app startup (and port bind) is not blocked.
+            self._embedder = None
+            self._deep_backend = "none"
+            self.model_version = "tfidf-only-v1"
+            self._deep_error = None  # Set when load is attempted
 
-                # Load from local cache only so startup does not hang on restricted networks.
-                self._embedder = SentenceTransformer(self.embedding_model_name, local_files_only=True)
-                self._deep_backend = "sbert"
-                self.model_version = "hybrid-sbert-tfidf-v1"
-            except Exception:
-                self._embedder = None
-                if self._deep_error is None:
-                    self._deep_error = "Deep model unavailable (download/network/runtime failure)."
-                self.model_version = "tfidf-only-v1"
+    def _ensure_embedder(self) -> None:
+        """Load SentenceTransformer once on first use (e.g. in background index build)."""
+        if self._openai_client is not None or self._embedder is not None:
+            return
+        try:
+            from sentence_transformers import SentenceTransformer
+
+            self._embedder = SentenceTransformer(self.embedding_model_name, local_files_only=True)
+            self._deep_backend = "sbert"
+            self.model_version = "hybrid-sbert-tfidf-v1"
+            self._deep_error = None
+        except Exception as e:
+            self._embedder = None
+            self._deep_error = f"Deep model unavailable ({e})."
+            self.model_version = "tfidf-only-v1"
 
     def _encode_openai(self, texts: list[str]) -> np.ndarray:
         if self._openai_client is None:
@@ -88,6 +97,7 @@ class IssueClassifierEngine:
             except Exception as exc:
                 self._embeddings = None
                 self._deep_error = f"OpenAI embedding failed ({exc})."
+        self._ensure_embedder()
         if self._embedder is not None:
             self._embeddings = self._embedder.encode(corpus, normalize_embeddings=True)
             return

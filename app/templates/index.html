@@ -8,8 +8,13 @@
 </head>
 <body>
   <main class="page">
+    <nav class="app-nav">
+      <a href="/">Check issue</a>
+      <a href="/admin">Admin</a>
+      <a href="/evaluation">Evaluation</a>
+    </nav>
     <section class="card">
-      <h1>Issue Duplicate/Validity Checker</h1>
+      <h1>Issue Duplicate Checker</h1>
       <p class="muted">Input full issue details and get combined prediction from deep learning, TF-IDF, and PostgreSQL similarity.</p>
 
       <form method="post" action="/analyze">
@@ -39,65 +44,85 @@
       {% if result %}
       <section class="result">
         <h2>Analysis Results</h2>
-        <div class="result-grid">
-          <article class="result-card result-final">
-            <h3>Final</h3>
-            <p><strong>Verdict:</strong> <span class="verdict-badge verdict-{{ result.combined.verdict|lower }}">{{ result.combined.verdict|upper }}</span></p>
-            <p><strong>Confidence:</strong> {{ result.combined.confidence }}</p>
-            {% if result.combined.duplicate_of_issue_number %}
-              <p><strong>Duplicate Of:</strong> #{{ result.combined.duplicate_of_issue_number }}</p>
-            {% endif %}
-            <p><strong>Explanation:</strong> {{ result.combined.explanation }}</p>
-            <p><strong>Model:</strong> {{ result.combined.model_version }}</p>
-            <h4>Suggestions</h4>
-            <ul>
-              {% for item in result.combined.suggestions %}
-                <li>{{ item }}</li>
-              {% endfor %}
-            </ul>
-          </article>
 
-          <article class="result-card result-deep">
-            <h3>Deep Learning</h3>
-            <p><strong>Verdict:</strong> <span class="verdict-badge verdict-{{ result.deep_learning.verdict|lower }}">{{ result.deep_learning.verdict|upper }}</span></p>
-            <p><strong>Confidence:</strong> {{ result.deep_learning.confidence }}</p>
-            <p><strong>Explanation:</strong> {{ result.deep_learning.explanation }}</p>
-            <p><strong>Model:</strong> {{ result.deep_learning.model_version }}</p>
-          </article>
-
-          <article class="result-card result-tfidf">
-            <h3>TF-IDF</h3>
-            <p><strong>Verdict:</strong> <span class="verdict-badge verdict-{{ result.tfidf.verdict|lower }}">{{ result.tfidf.verdict|upper }}</span></p>
-            <p><strong>Confidence:</strong> {{ result.tfidf.confidence }}</p>
-            <p><strong>Explanation:</strong> {{ result.tfidf.explanation }}</p>
-            <p><strong>Model:</strong> {{ result.tfidf.model_version }}</p>
-          </article>
-
-          <article class="result-card result-pg">
-            <h3>PostgreSQL Similarity</h3>
-            <p><strong>Verdict:</strong> <span class="verdict-badge verdict-{{ result.postgresql_similarity.verdict|lower }}">{{ result.postgresql_similarity.verdict|upper }}</span></p>
-            <p><strong>Confidence:</strong> {{ result.postgresql_similarity.confidence }}</p>
-            <p><strong>Explanation:</strong> {{ result.postgresql_similarity.explanation }}</p>
-            <p><strong>Model:</strong> {{ result.postgresql_similarity.model_version }}</p>
-          </article>
+        <div class="final-decision">
+          <h3>Final decision</h3>
+          <div class="final-decision-head">
+            <span class="verdict-badge verdict-{{ result.combined.verdict|lower }}">{{ result.combined.verdict|upper }}</span>
+            <span class="confidence-wrap">
+              <span class="confidence-label">Confidence</span>
+              <span class="confidence-bar"><span class="confidence-fill" style="width: {{ (result.combined.confidence * 100)|int }}%"></span></span>
+              <span class="confidence-value">{{ result.combined.confidence }}</span>
+            </span>
+          </div>
+          <p class="explanation">{{ result.combined.explanation }}</p>
+          {% if result.combined.duplicate_of_issue_number %}
+          <div class="duplicate-target">
+            <strong>Duplicate of issue #{{ result.combined.duplicate_of_issue_number }}</strong>
+            {% if compare_url_duplicate %}<a href="{{ compare_url_duplicate }}">Compare with #{{ result.combined.duplicate_of_issue_number }}</a>{% endif %}
+            {% if compare_url and result.combined.top_matches and result.combined.top_matches[0].issue_number != result.combined.duplicate_of_issue_number %}<a href="{{ compare_url }}">Compare with top match</a>{% endif %}
+          </div>
+          {% endif %}
+          {% if result.combined.verdict == 'invalid' and (result.combined.invalid_reason or (pipeline_result and pipeline_result.invalid_reason)) %}
+          <div class="invalid-reason">
+            <strong>Invalid reason:</strong> {{ result.combined.invalid_reason or (pipeline_result.invalid_reason if pipeline_result else '') }}
+          </div>
+          {% endif %}
+          <h4>Suggestions</h4>
+          <ul class="suggestions-list">
+            {% for item in result.combined.suggestions %}<li>{{ item }}</li>{% endfor %}
+          </ul>
+          {% if result.combined.decision_diagnostics %}
+          <p class="muted decision-meta">Pipeline: {{ result.combined.decision_diagnostics.pipeline_version }}{% if result.combined.decision_diagnostics.used_ai %} · AI classification used{% if result.combined.decision_diagnostics.duplicate_target_from_evidence %} · Duplicate target from maintainer evidence{% endif %}{% if result.combined.decision_diagnostics.comment_evidence_used %} · Comment disposition used{% endif %}{% endif %}</p>
+          {% endif %}
         </div>
 
-        <h3>Top Similar Historical Issues (Combined)</h3>
-        <table>
-          <thead>
-            <tr><th>#</th><th>Title</th><th>Verdict</th><th>Similarity</th></tr>
-          </thead>
-          <tbody>
-            {% for m in result.combined.top_matches %}
+        <div class="supporting-evidence">
+          <h3>Supporting evidence — top similar issues</h3>
+          {% if result.combined.retrieval_diagnostics %}
+          <p class="muted">Retrieval: {{ result.combined.retrieval_diagnostics.embeddings_ready }} with embeddings, {{ result.combined.retrieval_diagnostics.merged_count }} merged candidates.</p>
+          {% endif %}
+          <table class="evidence-table">
+            <thead>
+              <tr><th>#</th><th>Title</th><th>Verdict</th><th>Score</th>{% if result.combined.model_version in ['hybrid-pg-v1', 'openai-pipeline-v2'] %}<th>Source</th>{% endif %}<th>Why matched</th><th></th></tr>
+            </thead>
+            <tbody>
+              {% for m in result.combined.top_matches %}
               <tr>
                 <td>{{ m.issue_number }}</td>
                 <td>{{ m.title }}</td>
-                <td>{{ m.verdict }}</td>
+                <td><span class="verdict-badge verdict-{{ m.verdict|lower }}">{{ m.verdict }}</span></td>
                 <td>{{ m.similarity }}</td>
+                {% if result.combined.model_version in ['hybrid-pg-v1', 'openai-pipeline-v2'] %}<td>{{ m.source | default('—') }}</td>{% endif %}
+                <td class="why-matched">{% if m.top_match_reason %}{{ m.top_match_reason }}{% else %}—{% endif %}</td>
+                <td>{% if loop.first and compare_url %}<a href="{{ compare_url }}">Compare</a>{% endif %}</td>
               </tr>
-            {% endfor %}
-          </tbody>
-        </table>
+              {% endfor %}
+            </tbody>
+          </table>
+          {% if compare_url %}<p class="muted"><a href="{{ compare_url }}">Compare</a> your report with the top match side-by-side.</p>{% endif %}
+        </div>
+
+        <details class="other-signals">
+          <summary>Other signals (Deep Learning, TF-IDF, PostgreSQL)</summary>
+          <div class="result-grid">
+            <article class="result-card result-deep">
+              <h4>Deep Learning</h4>
+              <p><strong>Verdict:</strong> <span class="verdict-badge verdict-{{ result.deep_learning.verdict|lower }}">{{ result.deep_learning.verdict|upper }}</span> · <strong>Confidence:</strong> {{ result.deep_learning.confidence }}</p>
+              <p class="small">{{ result.deep_learning.explanation }}</p>
+            </article>
+            <article class="result-card result-tfidf">
+              <h4>TF-IDF</h4>
+              <p><strong>Verdict:</strong> <span class="verdict-badge verdict-{{ result.tfidf.verdict|lower }}">{{ result.tfidf.verdict|upper }}</span> · <strong>Confidence:</strong> {{ result.tfidf.confidence }}</p>
+              <p class="small">{{ result.tfidf.explanation }}</p>
+            </article>
+            <article class="result-card result-pg">
+              <h4>PostgreSQL</h4>
+              <p><strong>Verdict:</strong> <span class="verdict-badge verdict-{{ result.postgresql_similarity.verdict|lower }}">{{ result.postgresql_similarity.verdict|upper }}</span> · <strong>Confidence:</strong> {{ result.postgresql_similarity.confidence }}</p>
+              <p class="small">{{ result.postgresql_similarity.explanation }}</p>
+            </article>
+          </div>
+        </details>
       </section>
       {% endif %}
     </section>

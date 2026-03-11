@@ -1,0 +1,15 @@
+.git
+.gitignore
+.venv
+venv
+__pycache__
+*.pyc
+.env
+*.md
+.tunnel
+*.txt
+!requirements.txt
+demo.py
+.pytest_cache
+.coverage
+htmlcov

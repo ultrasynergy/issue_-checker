@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Compare – Issue #{{ issue_number }}</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <main class="page">
+    <nav class="app-nav">
+      <a href="/">Check issue</a>
+      <a href="/admin">Admin</a>
+      <a href="/evaluation">Evaluation</a>
+    </nav>
+    <section class="card">
+      <h1>Comparison view</h1>
+      <p class="muted">New issue report (left) vs stored issue #{{ issue_number }} (right).</p>
+      {% if comparison_reason %}
+      <div class="comparison-reason">
+        <h3>Why these are similar or different</h3>
+        <p>{{ comparison_reason }}</p>
+      </div>
+      {% endif %}
+      <div class="compare-grid">
+        <div class="compare-panel">
+          <h2>New issue (your report)</h2>
+          <pre class="compare-text">{{ new_text or "(no text provided – paste in Check issue and use Compare link)" }}</pre>
+        </div>
+        <div class="compare-panel">
+          <h2>Stored issue #{{ issue_number }}</h2>
+          <p class="compare-meta">
+            <strong>Verdict:</strong> {{ verdict or "unknown" }}
+            {% if duplicate_of %} · <strong>Duplicate of:</strong> #{{ duplicate_of }}{% endif %}
+            {% if verdict_reason %} · <strong>Disposition:</strong> {{ verdict_reason }}{% endif %}
+          </p>
+          <p><a href="{{ html_url }}" target="_blank" rel="noopener">Open on GitHub →</a></p>
+          <h3>Title</h3>
+          <p>{{ stored_title }}</p>
+          <h3>Body</h3>
+          <pre class="compare-text">{{ stored_body or "(no body)" }}</pre>
+        </div>
+      </div>
+      <p class="muted" style="margin-top: 1rem;"><a href="/">← Back to Check issue</a></p>
+    </section>
+  </main>
+</body>
+</html>

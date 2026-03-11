@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -12,9 +13,13 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
+
+# Embedding stored as JSON (list of floats). Works without pgvector; use pgvector for indexed search when available.
+EMBEDDING_DIM = 1536
 
 
 class Issue(Base):
@@ -48,10 +53,15 @@ class Issue(Base):
     verdict_source: Mapped[str | None] = mapped_column(String(64), nullable=True)
     verdict_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    embedding: Mapped[list | None] = mapped_column(JSON, nullable=True)  # list of floats, length EMBEDDING_DIM
+    embedding_model: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    fts_doc: Mapped[Any] = mapped_column(TSVECTOR(), nullable=True)
+
     ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
 
     comments: Mapped[list["IssueComment"]] = relationship(back_populates="issue", cascade="all,delete-orphan")
     events: Mapped[list["IssueEvent"]] = relationship(back_populates="issue", cascade="all,delete-orphan")
+    status_signals: Mapped[list["IssueStatusSignal"]] = relationship(back_populates="issue", cascade="all,delete-orphan")
 
 
 class IssueComment(Base):
@@ -88,6 +98,22 @@ class IssueEvent(Base):
     raw_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     issue: Mapped[Issue] = relationship(back_populates="events")
+
+
+class IssueStatusSignal(Base):
+    """Stored evidence for verdict: one row per issue from maintainer comment, label event, or labels_score."""
+    __tablename__ = "issue_status_signals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    issue_id: Mapped[int] = mapped_column(ForeignKey("issues.id", ondelete="CASCADE"), index=True)
+    source: Mapped[str] = mapped_column(String(64), index=True)  # maintainer_comment | label_event | labels_score
+    signal_type: Mapped[str] = mapped_column(String(32), index=True)  # duplicate | invalid | valid
+    canonical_issue_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    evidence_snippet: Mapped[str | None] = mapped_column(Text, nullable=True)
+    confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
+
+    issue: Mapped["Issue"] = relationship(back_populates="status_signals")
 
 
 class SyncState(Base):

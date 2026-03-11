@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin – Issue Duplicate Checker</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <main class="page">
+    <nav class="app-nav">
+      <a href="/">Check issue</a>
+      <a href="/admin" class="active">Admin</a>
+      <a href="/evaluation">Evaluation</a>
+    </nav>
+    <section class="card">
+      <h1>Admin / Debug</h1>
+      <p class="muted">Sync status, stored data, and model status. No full re-fetch; incremental sync only.</p>
+
+      <h2>Sync status</h2>
+      <table class="admin-table">
+        <tr><th>Last sync at</th><td>{{ status.last_sync_at or '—' }}</td></tr>
+        <tr><th>Last issue updated at</th><td>{{ status.last_issue_updated_at or '—' }}</td></tr>
+        <tr><th>Status</th><td>{{ status.sync_status or '—' }}</td></tr>
+        <tr><th>Details</th><td>{{ status.sync_details or '—' }}</td></tr>
+      </table>
+
+      <h2>Stored data</h2>
+      <table class="admin-table">
+        <tr><th>Issues stored</th><td>{{ status.issues_stored }}</td></tr>
+        <tr><th>Issues with verdict (valid/invalid/duplicate)</th><td>{{ status.issues_with_verdict }}</td></tr>
+        <tr><th>By verdict</th><td>{{ status.by_verdict }}</td></tr>
+      </table>
+
+      <h2>Model / index</h2>
+      <table class="admin-table">
+        <tr><th>Indexed references</th><td>{{ status.indexed_references }}</td></tr>
+        <tr><th>Model version</th><td>{{ status.model_version or '—' }}</td></tr>
+      </table>
+
+      <h2>Decision pipeline</h2>
+      <p class="muted">Final decision uses hybrid retrieval (pgvector + FTS) then optional OpenAI rerank + classification. Duplicate target prefers canonical issue number from maintainer evidence when available.</p>
+      <table class="admin-table">
+        <tr><th>Pipeline version</th><td>openai-pipeline-v2 (with decision_diagnostics)</td></tr>
+        <tr><th>Diagnostics</th><td>Per-analysis result includes decision_diagnostics (used_ai, duplicate_target_from_evidence, comment_evidence_used, top_match_reason). Shown on result page and in POST /analyze-issue JSON.</td></tr>
+      </table>
+
+      <h2>Retrieval (hybrid PG)</h2>
+      <p class="muted">Primary retrieval: pgvector (semantic) + PostgreSQL FTS (lexical). TF-IDF used only when no DB candidates.</p>
+      <table class="admin-table">
+        <tr><th>Issues with embeddings</th><td>{{ status.retrieval_embeddings_ready }}</td></tr>
+        <tr><th>Issues with FTS doc</th><td>{{ status.retrieval_fts_indexed }}</td></tr>
+      </table>
+      <form action="/rebuild-embeddings" method="post" style="margin-top: 0.5rem;">
+        <button type="submit">Refresh embeddings (fill NULL, then rebuild index)</button>
+      </form>
+
+      <h2>Status signals (disposition evidence)</h2>
+      <p class="muted">One row per issue with extracted verdict from comments/labels. Backfill re-derives from stored comments without fetching GitHub.</p>
+      <table class="admin-table">
+        <tr><th>Total signals</th><td>{{ status.status_signals_count }}</td></tr>
+      </table>
+      {% if status.status_signals_sample %}
+      <p><strong>Sample (latest 10)</strong></p>
+      <table class="admin-table">
+        <tr>
+          <th>Issue #</th>
+          <th>Source</th>
+          <th>Signal</th>
+          <th>Canonical #</th>
+          <th>Evidence (snippet)</th>
+        </tr>
+        {% for row in status.status_signals_sample %}
+        <tr>
+          <td>{{ row.issue_number }}</td>
+          <td>{{ row.source }}</td>
+          <td>{{ row.signal_type }}</td>
+          <td>{{ row.canonical_issue_number or '—' }}</td>
+          <td>{{ row.evidence_snippet or '—' }}</td>
+        </tr>
+        {% endfor %}
+      </table>
+      {% else %}
+      <p class="muted">No signals yet. Run backfill below to derive from stored comments.</p>
+      {% endif %}
+      <form action="/admin/backfill-verdicts" method="post" style="margin-top: 0.5rem;">
+        <button type="submit">Backfill verdicts from stored comments</button>
+      </form>
+      <form action="/admin/backfill-fts" method="post" style="margin-top: 0.5rem;">
+        <button type="submit">Backfill FTS (fts_doc for all issues)</button>
+      </form>
+
+      <p class="muted">Use POST /sync for incremental sync; POST /rebuild-embeddings to refresh embeddings and index.</p>
+    </section>
+  </main>
+</body>
+</html>
